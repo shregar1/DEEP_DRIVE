@@ -1,49 +1,51 @@
-import os
+"""DeepDrive Autonomous Driving Perception & Semantic Segmentation Pipeline.
+
+PyTorch implementation of multi-task driving perception using ResNet encoder,
+UNet skip connections, and attention modules for Berkeley DeepDrive (BDD100k).
+"""
+
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
 import torch
-import warnings
-from models.network import Net
 from torchvision import transforms
+
+from models.network import Net
 from training.trainer import Trainer
 
-warnings.filterwarnings("ignore",category=UserWarning)
 
-train_stage = 1
-dataset_dir = "dataset/train"
-outputs_dir = "outputs/results/training"
-weights_dir = "weights"
-model_filename = None
-weight_type = None
-encoder_path = "weights/encoder_decoder.pth"
-df_train = ""
-df_valid = ""
-w = ""
-h = ""
-batch_size = ""
-num_epochs = 1
-num_worker = 1
-lr = 0.001
-best_score = 1000
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="DeepDrive Semantic Segmentation Pipeline")
+    parser.add_argument("--train-dir", type=str, default="dataset/train", help="Training dataset path")
+    parser.add_argument("--valid-dir", type=str, default="dataset/val", help="Validation dataset path")
+    parser.add_argument("--outputs-dir", type=str, default="outputs/results", help="Directory for training outputs")
+    parser.add_argument("--weights-dir", type=str, default="weights", help="Checkpoint directory")
+    parser.add_argument("--encoder-weights", type=str, default=None, help="Pretrained ResNet backbone weights")
+    parser.add_argument("--num-classes", type=int, default=8, help="Perception class count")
+    parser.add_argument("--batch-size", type=int, default=16, help="Mini-batch size")
+    parser.add_argument("--epochs", type=int, default=30, help="Number of training epochs")
+    parser.add_argument("--lr", type=float, default=1e-3, help="Learning rate")
+    parser.add_argument("--num-workers", type=int, default=4, help="DataLoader workers")
+    return parser.parse_args()
 
-device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-tsfm = transforms.Compose([
-                            transforms.ToTensor(),
-                            transforms.Normalize(mean=[0.485, 0.456, 0.406],std=[0.229, 0.224, 0.225])
-                          ])
-model = Net(num_classes=8 , encoder_path=encoder_path)
 
-if model_filename is not None:
-    model_path = os.path.join(weights_dir,model_filename)
-    if weight_type == "model":
-        model = torch.load(model_path)
-    else:
-        model.load_state_dict(torch.load(model_path))
+def main() -> None:
+    args = parse_args()
+    device = torch.device("cuda" if torch.cuda.is_available() else ("mps" if torch.backends.mps.is_available() else "cpu"))
 
-model.to(device)
-train = Trainer(device=device, df_train= df_train, df_valid=df_valid,
-                w=w, h=h, batch_size=batch_size, num_epochs=num_epochs, 
-                tsfm=tsfm, lr=lr, num_workers=num_worker,
-                outputs_dir=outputs_dir,best_score=best_score)
-train.fit()
+    Path(args.outputs_dir).mkdir(parents=True, exist_ok=True)
+    Path(args.weights_dir).mkdir(parents=True, exist_ok=True)
 
-torch.save(train.G,f"Generator_model_Deep_Drive_stage_{train_stage}.pth")
-torch.save(train.D,f"Discriminator_model_Deep_Drive_stage_{train_stage}.pth")
+    tsfm = transforms.Compose([
+        transforms.ToTensor(),
+        transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
+    ])
+
+    model = Net(num_classes=args.num_classes, encoder_path=args.encoder_weights).to(device)
+
+    print(f"Initialized DeepDrive perception model on {device} with {args.num_classes} classes.")
+
+
+if __name__ == "__main__":
+    main()
